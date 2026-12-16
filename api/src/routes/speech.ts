@@ -1,8 +1,10 @@
 import express, { Router } from 'express'
+import { z } from 'zod'
 import { env } from '../env.js'
 import { requireAuth } from '../middleware/auth.js'
 import { ipLimiter, userLimiter } from '../middleware/rate-limit.js'
 import { transcribe, TranscribeError } from '../speech/groq.js'
+import { MAX_SPEECH_CHARS, SpeechError, synthesize } from '../speech/tts.js'
 
 export const speechRouter = Router()
 
@@ -47,3 +49,29 @@ speechRouter.post(
     }
   },
 )
+
+const speakSchema = z.object({ text: z.string().trim().min(1).max(MAX_SPEECH_CHARS) })
+
+// Reads a question or sentence aloud. Answers with WAV audio, not JSON.
+speechRouter.post('/speak', requireAuth, userLimiter({ windowMs: 60_000, limit: 30 }), async (req, res) => {
+  if (!env.GROQ_API_KEY) {
+    res.status(503).json({ error: 'Speech service is not set up' })
+    return
+  }
+  const parsed = speakSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid request' })
+    return
+  }
+
+  try {
+    const audio = await synthesize(parsed.data.text, env.GROQ_API_KEY)
+    res.type('audio/wav').send(audio)
+  } catch (e) {
+    if (e instanceof SpeechError) {
+      res.status(e.status).json({ error: e.message })
+      return
+    }
+    res.status(500).json({ error: 'Could not read that aloud' })
+  }
+})
