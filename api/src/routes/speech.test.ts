@@ -110,3 +110,41 @@ describe('without a Groq key', () => {
     expect(res.body).toEqual({ transcription: false })
   })
 })
+
+describe('POST /speech/speak', () => {
+  // Fakes only the call to Groq; the request to our own app stays real.
+  async function speak(body: object, headers: Record<string, string> = auth) {
+    vi.unstubAllGlobals()
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      String(url).includes('groq.com') ? fetchMock(url, init) : realFetch(url, init),
+    )
+    return request(app).post('/speech/speak').set(headers).send(body)
+  }
+
+  it('needs a login', async () => {
+    expect((await speak({ text: 'Hello' }, {})).status).toBe(401)
+  })
+
+  it('rejects empty and too-long text without calling Groq', async () => {
+    expect((await speak({ text: '  ' })).status).toBe(400)
+    expect((await speak({ text: 'x'.repeat(201) })).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('returns audio, and serves a repeat from the cache', async () => {
+    fetchMock.mockResolvedValue(new Response(Buffer.from('RIFFfake')))
+    const first = await speak({ text: 'Who is in charge of the executive branch?' })
+    expect(first.status).toBe(200)
+    expect(first.headers['content-type']).toContain('audio/wav')
+    const second = await speak({ text: 'Who is in charge of the executive branch?' })
+    expect(second.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('502s when Groq fails, so the web app uses the browser voice', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchMock.mockResolvedValue(new Response('{}', { status: 400 }))
+    expect((await speak({ text: 'A sentence that fails' })).status).toBe(502)
+  })
+})
