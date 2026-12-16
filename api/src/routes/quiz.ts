@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { gradeAnswer } from '../grading/grade.js'
+import { gradeCivics } from '../grading/ai.js'
 import { requireAuth } from '../middleware/auth.js'
 import { ipLimiter, userLimiter } from '../middleware/rate-limit.js'
 import { questionCountFor } from '../quiz/format.js'
@@ -148,7 +148,7 @@ quizRouter.post(
     // The question must be active and from the same test version as the quiz.
     const { data: question, error: questionError } = await supabaseAdmin
       .from('civics_questions')
-      .select('id, accepted_answers, required_count')
+      .select('id, question_text, accepted_answers, required_count')
       .eq('id', questionId)
       .eq('test_version', attempt.test_version)
       .eq('is_active', true)
@@ -163,7 +163,7 @@ quizRouter.post(
       return
     }
 
-    const { isCorrect } = gradeAnswer(answer, question)
+    const { isCorrect, gradedBy } = await gradeCivics(answer, question)
 
     const { data: result, error: recordError } = await supabaseAdmin.rpc('record_answer', {
       p_user_id: userId,
@@ -172,7 +172,7 @@ quizRouter.post(
       p_typed_answer: answer,
       p_input_mode: inputMode,
       p_is_correct: isCorrect,
-      p_graded_by: 'rule',
+      p_graded_by: gradedBy,
       p_response_time_ms: responseTimeMs ?? null,
     })
 

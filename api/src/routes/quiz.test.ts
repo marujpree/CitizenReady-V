@@ -3,6 +3,8 @@ import request from 'supertest'
 
 vi.stubEnv('SUPABASE_URL', 'http://localhost:54321')
 vi.stubEnv('SUPABASE_SECRET_KEY', 'test')
+// No key, so these tests grade by rules and never call Claude.
+vi.stubEnv('ANTHROPIC_API_KEY', undefined)
 
 const getUser = vi.fn()
 const rpc = vi.fn()
