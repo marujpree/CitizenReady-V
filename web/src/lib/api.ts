@@ -17,7 +17,7 @@ async function accessToken(): Promise<string> {
 }
 
 // Sends the request and turns any failure into an ApiError with a friendly message.
-async function send<T>(path: string, init: RequestInit): Promise<T> {
+async function request(path: string, init: RequestInit): Promise<Response> {
   const token = await accessToken()
   let res: Response
   try {
@@ -29,8 +29,8 @@ async function send<T>(path: string, init: RequestInit): Promise<T> {
     throw new ApiError('Could not reach the server. Check your connection and try again.', 0)
   }
 
-  const json = await res.json().catch(() => ({}))
   if (!res.ok) {
+    const json = await res.json().catch(() => ({}))
     const message =
       res.status === 429
         ? 'You are going a little fast. Wait a moment and try again.'
@@ -39,7 +39,22 @@ async function send<T>(path: string, init: RequestInit): Promise<T> {
           : 'Something went wrong. Please try again.'
     throw new ApiError(message, res.status)
   }
-  return json as T
+  return res
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await request(path, init)
+  return (await res.json().catch(() => ({}))) as T
+}
+
+// Asks for spoken audio of a short piece of text.
+export async function apiPostSpeech(text: string): Promise<Blob> {
+  const res = await request('/speech/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+  return res.blob()
 }
 
 // Calls our Express API with the signed-in user's access token.
